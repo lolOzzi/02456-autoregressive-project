@@ -1,50 +1,53 @@
 import torch
 import torch.nn as nn
-from src.protgen.models.transformer import Transformer
-from src.protgen.models.transformer import Classifier
+from protgen.models.transformer import Transformer
+import csv
+
+RESULT_PATH = "results/sequences/predictions_guided.csv"
 
 device = torch.device("cuda")
 predictor = Transformer(src_vocab_size=23, tgt_vocab_size=23, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
-pred_trained = torch.load('data/trans_model.pt', weights_only=False, map_location=torch.device('cuda'))
+pred_trained = torch.load('data/trans_model.pt', weights_only=False)
 predictor.load_state_dict(pred_trained)
 predictor.eval()
 
 classifier = Transformer(src_vocab_size=23, tgt_vocab_size=3, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
-for name, param in classifier.named_parameters():
-    param.requires_grad = False
-old_fc = classifier.fc
-num_classes = 3
-classifier.fc = nn.Linear(old_fc.in_features, num_classes).to(device)
-class_trained = torch.load('data/trans_classifier_model.pt', weights_only=False, map_location=torch.device('cuda'))
+class_trained = torch.load('data/trans_classifier_model.pt', map_location=device)
 classifier.load_state_dict(class_trained)
 classifier.eval()
 
-
-
-
-def generateProtein(max_len = 128, l=1):
+def generateProtein(max_len = 128, l=1, family=1):
     softmax = nn.Softmax(dim=-1)
     with torch.no_grad():
         protein = torch.tensor([[1]]).to(device)
         for i in range(max_len):
-            pred_output = predictor(protein)
-            class_output = torch.Tensor(23).to(device)
+            pred_output = predictor(protein).to(device)
 
+            '''
+            class_probabilities = torch.ones(23).to(device)
             for j in range(23):
-                class_output[i] = classifier(torch.cat([protein, j], dim=1) )
+                j_tensor = torch.tensor([[j]]).to(device)
+                classifier_output = classifier(torch.cat([protein, j_tensor], dim=1))
+                classifier_logits = classifier_output[:, -1, :]
+                classifier_probabilities = softmax(classifier_logits)
+                family_probability = classifier_probabilities[0, 1]
+                class_probabilities[j] = family_probability #.item()
+            '''
+            cands = torch.stack([ # supposedly theese are equivalent
+                torch.cat([protein[0], torch.tensor([j], device=device)])
+                for j in range(23)
+            ])                                                                    # [23, L+1]
+            # then one forward pass for all of them
+            class_probabilities = classifier(cands)[:, -1, :].softmax(-1)[:, 1]   # [23]
 
-
-            output = torch.log(pred_output) + l*torch.log(class_output)
-
-            logits = output[:, -1, :]
+            logits = pred_output[:, -1, :]
             probabilities = softmax(logits)
 
-            
-            sampled = torch.multinomial(probabilities, 1)
+            output = torch.log(probabilities) + l*torch.log(class_probabilities)
+            output_probabilities = softmax(output)
 
-            #print(probabilities, probabilities.sum())
-            #print(greedy, sampled)
-
+            greedy = output.argmax(dim=-1)
+            sampled = torch.multinomial(output_probabilities, 1)
             protein = torch.cat([protein, sampled], dim=1)
             if sampled.item() == 2:
                 break
@@ -57,12 +60,21 @@ def convertToSequence(protein):
     sequence = "".join(letters)
     return sequence
 
-numberOfProteins = 20
+def create_result_file(sequences):
+    with open(RESULT_PATH, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["sequence"])
+        for s in sequences:
+            writer.writerow([s])
+
+numberOfProteins = 200
+proteins = []
 for i in range(numberOfProteins):
     protein = generateProtein()
     sequence = convertToSequence(protein)
     print(sequence)
-
+    proteins.append(sequence)
+create_result_file(proteins)
 
 
 #print(model)

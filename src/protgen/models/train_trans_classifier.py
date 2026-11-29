@@ -1,11 +1,11 @@
 import torch
 import torch.nn as nn
-from protgen.models.transformer import Transformer, TwoHeads
+from protgen.models.transformer import Transformer
 from protgen.data import ProteinDataset
 from torch.utils.data import DataLoader
 
 device = torch.device("cuda")
-num_epochs = 46
+num_epochs = 9
 
 model = Transformer(src_vocab_size=23, tgt_vocab_size=3, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
 for name, param in model.named_parameters():
