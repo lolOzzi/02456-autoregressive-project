@@ -85,3 +85,71 @@ class Transformer(nn.Module):
         for layer in self.decoder_layers:
             h = layer(h, mask)
         return self.fc(self.norm(h))
+
+
+class ConditionalTransformer(Transformer):
+    """Class-conditioned causal Transformer for Classifier-Free Guidance (Phase 3).
+
+    Extends the Phase 1/2 Transformer with a learned family embedding table of size
+    `num_classes + 1`, where index `num_classes` represents the null label (unconditional).
+    """
+
+    def __init__(
+        self,
+        src_vocab_size=23,
+        tgt_vocab_size=23,
+        num_classes=3,
+        d_model=256,
+        num_heads=8,
+        num_layers=6,
+        d_ff=2048,
+        max_seq_length=256,
+        dropout=0.1,
+    ):
+        super().__init__(
+            src_vocab_size=src_vocab_size,
+            tgt_vocab_size=tgt_vocab_size,
+            d_model=d_model,
+            num_heads=num_heads,
+            num_layers=num_layers,
+            d_ff=d_ff,
+            max_seq_length=max_seq_length,
+            dropout=dropout,
+        )
+        self.num_classes = num_classes
+        self.null_label = num_classes
+        self.label_embedding = nn.Embedding(num_classes + 1, d_model)
+
+    def forward(self, x, y=None):
+        assert x.size(1) <= self.max_seq_length, "sequence longer than max_seq_length"
+        mask = self.generate_mask(x)
+        x_clean = x.masked_fill(x == -1, 0)
+        if y is None:
+            y = torch.full((x.size(0),), self.null_label, dtype=torch.long, device=x.device)
+        pos = torch.arange(x.size(1), device=x.device)
+        label_emb = self.label_embedding(y).unsqueeze(1)  # (batch, 1, d_model)
+        h = self.dropout(self.decoder_embedding(x_clean) + self.pos_embedding(pos) + label_emb)
+        for layer in self.decoder_layers:
+            h = layer(h, mask)
+        return self.fc(self.norm(h))
+
+    def cfg_log_probs(self, x, y, w=0.0):
+        """Compute next-token CFG log-probabilities (Eq. 12) for the last position:
+        log p_tilde(x_i | x_<i, y) = (1 + w) log p(x_i | x_<i, y) - w log p(x_i | x_<i, null).
+        """
+        batch_size = x.size(0)
+        if isinstance(y, int):
+            y_cond = torch.full((batch_size,), y, dtype=torch.long, device=x.device)
+        else:
+            y_cond = y.to(device=x.device, dtype=torch.long)
+        y_uncond = torch.full((batch_size,), self.null_label, dtype=torch.long, device=x.device)
+
+        x_both = torch.cat([x, x], dim=0)
+        y_both = torch.cat([y_cond, y_uncond], dim=0)
+        logits_both = self.forward(x_both, y_both)[:, -1, :]
+        logits_cond, logits_uncond = logits_both.chunk(2, dim=0)
+
+        log_p_cond = F.log_softmax(logits_cond, dim=-1)
+        log_p_uncond = F.log_softmax(logits_uncond, dim=-1)
+        return (1.0 + w) * log_p_cond - w * log_p_uncond
+

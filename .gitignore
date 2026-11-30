@@ -241,3 +241,5 @@ tests/
 .DS_Store
 
 .vscode/
+/checkpoints
+02456-2026-project-2-autoregressive-1.pdf

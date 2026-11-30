@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
-from src.protgen.models.transformer import Transformer
-from src.protgen.models.transformer import Classifier
+from protgen.models.transformer import Transformer
 
 device = torch.device("cuda")
 predictor = Transformer(src_vocab_size=23, tgt_vocab_size=23, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
@@ -22,22 +21,27 @@ classifier.eval()
 
 
 
-def generateProtein(max_len = 128, l=1):
+def generateProtein(max_len = 128, y=0, l=1):
     softmax = nn.Softmax(dim=-1)
     with torch.no_grad():
         protein = torch.tensor([[1]]).to(device)
         for i in range(max_len):
             pred_output = predictor(protein)
-            class_output = torch.Tensor(23).to(device)
+            class_probs = torch.Tensor(23).to(device)
 
             for j in range(23):
-                class_output[i] = classifier(torch.cat([protein, j], dim=1) )
+                j_tensor = torch.tensor([j]).to(device)
+                classifier_output = classifier(torch.cat([protein, j_tensor], dim=1))
+                classifier_logits = output[:, -1, :]
+                classifier_probabilities = softmax(logits)
+                print(classifier_probabilities)
+                class_probs[j] = classifier_probabilities[y]
 
-
-            output = torch.log(pred_output) + l*torch.log(class_output)
-
+            print(class_probs)
             logits = output[:, -1, :]
-            probabilities = softmax(logits)
+            predictor_probabilities = softmax(logits)
+            output = torch.log(predictor_probabilities) + l*torch.log(class_probs)
+
 
             
             sampled = torch.multinomial(probabilities, 1)
