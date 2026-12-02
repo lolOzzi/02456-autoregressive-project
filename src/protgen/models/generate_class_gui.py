@@ -3,7 +3,7 @@ import torch.nn as nn
 from protgen.models.transformer import Transformer
 import csv
 
-RESULT_PATH = "results/sequences/predictions_guided.csv"
+RESULT_PATH = "results/sequences/predictions_guided"
 
 device = torch.device("cuda")
 predictor = Transformer(src_vocab_size=23, tgt_vocab_size=23, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
@@ -38,7 +38,7 @@ def generateProtein(max_len = 128, l=1, family=1):
                 for j in range(23)
             ])                                                                    # [23, L+1]
             # then one forward pass for all of them
-            class_probabilities = classifier(cands)[:, -1, :].softmax(-1)[:, 1]   # [23]
+            class_probabilities = classifier(cands)[:, -1, :].softmax(-1)[:, family]   # [23]
 
             logits = pred_output[:, -1, :]
             probabilities = softmax(logits)
@@ -60,22 +60,23 @@ def convertToSequence(protein):
     sequence = "".join(letters)
     return sequence
 
-def create_result_file(sequences):
-    with open(RESULT_PATH, "w", newline="") as f:
+def create_result_file(sequences, pathpad, extention = ".csv"):
+    with open(RESULT_PATH + pathpad + extention, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["sequence"])
         for s in sequences:
             writer.writerow([s])
 
 numberOfProteins = 200
-proteins = []
-for i in range(numberOfProteins):
-    protein = generateProtein()
-    sequence = convertToSequence(protein)
-    print(sequence)
-    proteins.append(sequence)
-create_result_file(proteins)
 
-
-#print(model)
-
+lambdas = [0.1, 0.25, 0.5, 0.75]
+families = [0, 1, 2]
+for k in lambdas:
+    for family in families:
+        proteins = []
+        for i in range(numberOfProteins):
+            protein = generateProtein(family=family, l=k, max_len=255)
+            sequence = convertToSequence(protein)
+            print(sequence)
+            proteins.append(sequence)
+        create_result_file(proteins, "_family_" + str(family) + "_lambda_" + str(k))

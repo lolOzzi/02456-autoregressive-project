@@ -5,9 +5,11 @@ from protgen.data import ProteinDataset
 from torch.utils.data import DataLoader
 
 device = torch.device("cuda")
-num_epochs = 9
+num_epochs = 25
 
-model = Transformer(src_vocab_size=23, tgt_vocab_size=3, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
+pred_trained = torch.load('data/trans_model.pt', weights_only=False)
+model = Transformer(src_vocab_size=23, tgt_vocab_size=23, d_model=256, num_heads=8, num_layers=6, d_ff=2048, max_seq_length=256, dropout=0.1).to(device)
+model.load_state_dict(pred_trained)
 for name, param in model.named_parameters():
     param.requires_grad = False
 old_fc = model.fc
@@ -15,7 +17,7 @@ num_classes = 3
 model.fc = nn.Linear(old_fc.in_features, num_classes).to(device)
 
 criterion = nn.CrossEntropyLoss(ignore_index=-1)
-optimizer = torch.optim.Adam((p for p in model.parameters() if p.requires_grad), lr=1e-3)
+optimizer = torch.optim.Adam((p for p in model.parameters() if p.requires_grad), lr=1e-4)
 
 train_data = ProteinDataset('data/train.csv')
 val_data = ProteinDataset("data/val.csv")
