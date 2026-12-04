@@ -15,12 +15,13 @@ val_loader = DataLoader(val_data, batch_size=32, shuffle=True)
 
 WINDOW_SIZE = 3
 
-def make_windows(x, x_shifted):
-    x_small_sequences = x.unfold(1, WINDOW_SIZE, 1).float()
-    tgt = x_shifted[:, WINDOW_SIZE - 1:]
+import torch.nn.functional as F
+PAD, BOS, EOS = 0, 1, 2
 
-    inputs  = x_small_sequences.reshape(-1, WINDOW_SIZE).float() # (N, 3)
-    targets = tgt.reshape(-1).long()               # (N,)
+def make_windows(x, x_shifted):
+    x = F.pad(x, (WINDOW_SIZE - 1, 0), value=PAD)              # [PAD, PAD, BOS, a1, a2, ...]
+    inputs = x.unfold(1, WINDOW_SIZE, 1).reshape(-1, WINDOW_SIZE).float()
+    targets = x_shifted.reshape(-1).long()                      # no slicing: one target per window
     return inputs, targets
 
 
@@ -65,13 +66,15 @@ def train_model(model: MLP, optimizer: torch.optim.Adam, num_epochs=50):
 
         if val_acc > bestvalidation_acc:
             bestvalidation_acc = val_acc
+            best_model = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
         print("Accuracy train: {train:.1f}%\t val: {val:.1f}%".format(val=100*val_acc, train=100*train_acc))
 
     print("best", bestvalidation_acc)
+    torch.save(best_model, "mlp_model.pt")
     return bestvalidation_acc
 
-num_hidden_layers_arr = [4, 6, 8, 10, 12]
+num_hidden_layers_arr = [12] #[4, 6, 8, 10, 12]
 accs = []
 
 for num_hidden_layers in num_hidden_layers_arr:
@@ -82,6 +85,7 @@ for num_hidden_layers in num_hidden_layers_arr:
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     best_model_acc = train_model(model, optimizer, 100)
     accs.append(best_model_acc)
+
 
 print("Done")
 print(accs)
